@@ -11,30 +11,28 @@ import type {
   Grid,
 } from "../types/sudoku";
 
-export const MIN_BOARD_SIZE = 4;
-export const MAX_BOARD_SIZE = 16;
+/**
+ * Board sizes with trained RL checkpoints. Only these are playable — the
+ * agents (double_q, ddqn, ppo) exist solely for 4×4, 6×6, and 9×9 boards.
+ */
+export const SUPPORTED_SIZES = [4, 6, 9] as const;
 
-/** Preset sizes offered in the UI. Custom sizes go through backend validation. */
-export const PRESET_SIZES = [4, 6, 9, 12, 16] as const;
+/** Sizes offered in the UI. */
+export const PRESET_SIZES = SUPPORTED_SIZES;
+
+const BOX_LAYOUTS: Record<number, BoxLayout> = {
+  4: { rows: 2, cols: 2 },
+  6: { rows: 2, cols: 3 },
+  9: { rows: 3, cols: 3 },
+};
 
 /**
- * Box layout for a size, preferring the squarest factor pair (r <= c, r >= 2).
- * Returns null when no valid Sudoku layout exists (primes, out of range).
+ * Box layout for a size. Returns null for anything without a trained model,
+ * even if it would form a valid Sudoku geometrically.
  */
 export function boxLayoutForSize(size: number): BoxLayout | null {
-  if (!Number.isInteger(size) || size < MIN_BOARD_SIZE || size > MAX_BOARD_SIZE) {
-    return null;
-  }
-  let best: BoxLayout | null = null;
-  for (let r = 2; r * r <= size; r += 1) {
-    if (size % r === 0) {
-      const c = size / r;
-      if (!best || c - r < best.cols - best.rows) {
-        best = { rows: r, cols: c };
-      }
-    }
-  }
-  return best;
+  if (!Number.isInteger(size)) return null;
+  return BOX_LAYOUTS[size] ?? null;
 }
 
 export function specForSize(size: number): BoardSpec | null {
@@ -43,13 +41,9 @@ export function specForSize(size: number): BoardSpec | null {
   return { size, boxRows: box.rows, boxCols: box.cols };
 }
 
-/** Nearest playable sizes, for "did you mean?" validation messages. */
+/** Nearest supported sizes, for "did you mean?" validation messages. */
 export function suggestSizes(size: number, count = 3): number[] {
-  const valid: number[] = [];
-  for (let n = MIN_BOARD_SIZE; n <= MAX_BOARD_SIZE; n += 1) {
-    if (boxLayoutForSize(n)) valid.push(n);
-  }
-  return valid
+  return [...SUPPORTED_SIZES]
     .sort((a, b) => Math.abs(a - size) - Math.abs(b - size))
     .slice(0, count)
     .sort((a, b) => a - b);

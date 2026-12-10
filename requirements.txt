@@ -4,3 +4,12 @@ gymnasium
 matplotlib
 tqdm
 pytest
+
+
+mushroom-rl
+tianshou
+stable-baselines3
+sb3-contrib
+fastapi
+uvicorn
+httpx

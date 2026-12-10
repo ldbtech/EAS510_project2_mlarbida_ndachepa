@@ -4,14 +4,20 @@
  */
 import {
   BackendError,
+  type AgentInfo,
+  type AgentMetricsResponse,
   type AgentMoveRequest,
   type AgentMoveResponse,
   type FetchPuzzleRequest,
   type FetchPuzzleResponse,
   type HintRequest,
   type HintResponse,
+  type ModelSummary,
   type RulesResponse,
+  type StartTrainingRequest,
   type SudokuBackend,
+  type TrainingJobDetail,
+  type TrainingJobSummary,
   type ValidateMoveRequest,
   type ValidateMoveResponse,
   type ValidateSizeRequest,
@@ -102,5 +108,58 @@ export class HttpSudokuBackend implements SudokuBackend {
       method: "POST",
       body: JSON.stringify(req),
     });
+  }
+
+  listAgents(): Promise<AgentInfo[]> {
+    return this.request<AgentInfo[]>("/api/agents");
+  }
+
+  fetchAgentMetrics(size?: number): Promise<AgentMetricsResponse> {
+    const query =
+      size === undefined ? "" : `?size=${encodeURIComponent(size)}`;
+    return this.request<AgentMetricsResponse>(
+      `/api/agents/metrics${query}`,
+    );
+  }
+
+  listModels(): Promise<ModelSummary[]> {
+    return this.request<ModelSummary[]>("/api/models");
+  }
+
+  async setActiveModel(size: number, model_dir: string): Promise<void> {
+    await this.request<unknown>("/api/models/active", {
+      method: "POST",
+      body: JSON.stringify({ size, model_dir }),
+    });
+  }
+
+  async reloadModels(): Promise<void> {
+    await this.request<unknown>("/api/models/reload", { method: "POST" });
+  }
+
+  startTrainingJob(
+    req: StartTrainingRequest,
+  ): Promise<{ job_id: string }> {
+    return this.request<{ job_id: string }>("/api/training/jobs", {
+      method: "POST",
+      body: JSON.stringify(req),
+    });
+  }
+
+  listTrainingJobs(): Promise<TrainingJobSummary[]> {
+    return this.request<TrainingJobSummary[]>("/api/training/jobs");
+  }
+
+  getTrainingJob(jobId: string): Promise<TrainingJobDetail> {
+    return this.request<TrainingJobDetail>(
+      `/api/training/jobs/${encodeURIComponent(jobId)}`,
+    );
+  }
+
+  async cancelTrainingJob(jobId: string): Promise<void> {
+    await this.request<unknown>(
+      `/api/training/jobs/${encodeURIComponent(jobId)}/cancel`,
+      { method: "POST" },
+    );
   }
 }

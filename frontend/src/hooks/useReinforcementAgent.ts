@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { SudokuBackend } from "../api/backend";
 import { messageOfGameError } from "./gameErrors";
+import type { AgentId } from "../types/agents";
 import type { AgentMove, AgentStatus } from "../types/sudoku";
 import type { SudokuGame } from "./useSudokuGame";
 
@@ -30,6 +31,7 @@ export interface ReinforcementAgent {
 export function useReinforcementAgent(
   game: SudokuGame,
   backend: SudokuBackend,
+  agentId: AgentId = "ddqn",
 ): ReinforcementAgent {
   const [agentStatus, setAgentStatus] = useState<AgentStatus>("idle");
   const [speed, setSpeedState] = useState(DEFAULT_AGENT_SPEED);
@@ -39,6 +41,8 @@ export function useReinforcementAgent(
   /** Always-latest handles so the autoplay loop never goes stale. */
   const gameRef = useRef(game);
   gameRef.current = game;
+  const agentIdRef = useRef(agentId);
+  agentIdRef.current = agentId;
   const speedRef = useRef(speed);
   speedRef.current = speed;
   const playingRef = useRef(false);
@@ -87,6 +91,7 @@ export function useReinforcementAgent(
         puzzleId: g.puzzleId ?? undefined,
         size: g.spec.size,
         grid: g.grid.map((row) => [...row]),
+        agentId: agentIdRef.current,
       });
       const latest = gameRef.current;
       if (latest.status !== "playing") {

@@ -1,12 +1,12 @@
 import { cn } from "./cn";
 
-export interface SegmentOption<T extends string> {
+export interface SegmentOption<T extends string | number> {
   value: T;
   label: string;
   disabled?: boolean;
 }
 
-export interface SegmentedControlProps<T extends string> {
+export interface SegmentedControlProps<T extends string | number> {
   options: ReadonlyArray<SegmentOption<T>>;
   value: T;
   onChange: (value: T) => void;
@@ -15,7 +15,7 @@ export interface SegmentedControlProps<T extends string> {
 }
 
 /** iOS-style segmented picker for a small set of mutually exclusive options. */
-export function SegmentedControl<T extends string>({
+export function SegmentedControl<T extends string | number>({
   options,
   value,
   onChange,

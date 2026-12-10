@@ -5,9 +5,8 @@ import { specFromValidation } from "../../api/backend";
 import type { BoardSpec } from "../../types/sudoku";
 import { boxLayoutForSize, PRESET_SIZES } from "../../lib/sudoku";
 import { cn } from "../ui/cn";
-import { Field, Input } from "../ui/Field";
 
-type CheckState = "idle" | "checking" | "valid" | "invalid";
+type CheckState = "checking" | "valid" | "invalid";
 
 export interface BoardSizeSelectorProps {
   backend: SudokuBackend;
@@ -16,102 +15,73 @@ export interface BoardSizeSelectorProps {
 }
 
 /**
- * Board-size picker: preset cards plus a custom size field. Every choice is
- * validated by the backend before it is accepted — invalid sizes surface the
- * server message with clickable "did you mean" suggestions.
+ * Board-size picker: one card per supported size (4×4, 6×6, 9×9 — the only
+ * boards with trained RL checkpoints). Every choice is still confirmed by
+ * the backend before it is accepted.
  */
 export function BoardSizeSelector({
   backend,
   initialSize = 9,
   onValidation,
 }: BoardSizeSelectorProps) {
-  const initialPreset = (PRESET_SIZES as readonly number[]).includes(initialSize)
-    ? initialSize
-    : null;
-  const [preset, setPreset] = useState<number | null>(initialPreset);
-  const [customText, setCustomText] = useState(initialPreset === null ? String(initialSize) : "");
+  const supported = PRESET_SIZES as readonly number[];
+  const [selected, setSelected] = useState<number>(
+    supported.includes(initialSize) ? initialSize : 9,
+  );
   const [check, setCheck] = useState<{
     state: CheckState;
     message: string;
-    suggestions: number[];
-  }>({ state: "idle", message: "", suggestions: [] });
+  }>({ state: "checking", message: "Checking with server…" });
 
   const seqRef = useRef(0);
   const onValidationRef = useRef(onValidation);
   onValidationRef.current = onValidation;
 
-  const resolved = preset ?? Number.parseInt(customText, 10);
-
   useEffect(() => {
     const seq = (seqRef.current += 1);
-    if (!Number.isInteger(resolved)) {
-      setCheck({ state: "idle", message: "", suggestions: [] });
-      onValidationRef.current(null);
-      return;
-    }
-    // Presets validate immediately; custom input is debounced while typing.
-    const delay = preset !== null ? 0 : 450;
-    setCheck((c) => ({ ...c, state: "checking", message: "Checking with server…" }));
-    const timer = window.setTimeout(() => {
-      void backend
-        .validateBoardSize({ size: resolved })
-        .then((res) => {
-          if (seq !== seqRef.current) return;
-          if (res.valid) {
-            setCheck({
-              state: "valid",
-              message: res.message ?? "Valid board size.",
-              suggestions: [],
-            });
-            onValidationRef.current(specFromValidation(res));
-          } else {
-            setCheck({
-              state: "invalid",
-              message: res.message ?? "Invalid board size.",
-              suggestions: res.suggestions ?? [],
-            });
-            onValidationRef.current(null);
-          }
-        })
-        .catch((err: unknown) => {
-          if (seq !== seqRef.current) return;
+    setCheck({ state: "checking", message: "Checking with server…" });
+    onValidationRef.current(null);
+    void backend
+      .validateBoardSize({ size: selected })
+      .then((res) => {
+        if (seq !== seqRef.current) return;
+        if (res.valid) {
+          setCheck({
+            state: "valid",
+            message: res.message ?? "Valid board size.",
+          });
+          onValidationRef.current(specFromValidation(res));
+        } else {
           setCheck({
             state: "invalid",
-            message: err instanceof Error ? err.message : "Validation failed.",
-            suggestions: [],
+            message: res.message ?? "Invalid board size.",
           });
           onValidationRef.current(null);
+        }
+      })
+      .catch((err: unknown) => {
+        if (seq !== seqRef.current) return;
+        setCheck({
+          state: "invalid",
+          message: err instanceof Error ? err.message : "Validation failed.",
         });
-    }, delay);
-    return () => window.clearTimeout(timer);
-  }, [resolved, preset, backend]);
-
-  const pickSuggestion = (size: number) => {
-    if ((PRESET_SIZES as readonly number[]).includes(size)) {
-      setPreset(size);
-      setCustomText("");
-    } else {
-      setPreset(null);
-      setCustomText(String(size));
-    }
-  };
+        onValidationRef.current(null);
+      });
+  }, [selected, backend]);
 
   return (
     <div>
-      <div className="grid grid-cols-5 gap-2" role="radiogroup" aria-label="Preset board sizes">
-        {PRESET_SIZES.map((size) => {
+      <div className="grid grid-cols-3 gap-2" role="radiogroup" aria-label="Board sizes">
+        {supported.map((size) => {
           const box = boxLayoutForSize(size);
-          const active = preset === size;
+          const active = selected === size;
           return (
             <button
               key={size}
               type="button"
               role="radio"
               aria-checked={active}
-              onClick={() => {
-                setPreset(size);
-                setCustomText("");
-              }}
+              onClick={() => setSelected(size)}
               className={cn(
                 "cursor-pointer rounded-2xl border px-1 py-2.5 text-center transition-all duration-150 outline-none",
                 "focus-visible:ring-2 focus-visible:ring-blue-500",
@@ -131,63 +101,26 @@ export function BoardSizeSelector({
         })}
       </div>
 
-      <div className="mt-3">
-        <Field label="Or enter a custom size">
-          <div className="relative">
-            <Input
-              inputMode="numeric"
-              pattern="[0-9]*"
-              placeholder="e.g. 8 or 10"
-              value={customText}
-              invalid={check.state === "invalid"}
-              onChange={(e) => {
-                setPreset(null);
-                setCustomText(e.target.value.replace(/[^0-9]/g, "").slice(0, 2));
-              }}
-            />
-            <span className="pointer-events-none absolute top-1/2 right-3.5 -translate-y-1/2">
-              {check.state === "checking" && (
-                <Loader2 className="size-4 animate-spin text-zinc-400" aria-hidden />
-              )}
-              {check.state === "valid" && (
-                <CheckCircle2 className="size-4 text-emerald-600 dark:text-emerald-400" aria-hidden />
-              )}
-              {check.state === "invalid" && (
-                <AlertCircle className="size-4 text-red-500" aria-hidden />
-              )}
-            </span>
-          </div>
-        </Field>
-      </div>
-
-      {check.state !== "idle" && check.message && (
-        <p
-          role={check.state === "invalid" ? "alert" : "status"}
-          className={cn(
-            "mt-2 text-[13px] leading-5 font-medium",
-            check.state === "valid" && "text-emerald-700 dark:text-emerald-300",
-            check.state === "invalid" && "text-red-600 dark:text-red-400",
-            check.state === "checking" && "text-zinc-500 dark:text-zinc-400",
-          )}
-        >
-          {check.message}
-        </p>
-      )}
-
-      {check.state === "invalid" && check.suggestions.length > 0 && (
-        <div className="mt-2 flex flex-wrap gap-1.5">
-          {check.suggestions.map((size) => (
-            <button
-              key={size}
-              type="button"
-              onClick={() => pickSuggestion(size)}
-              className="cursor-pointer rounded-full bg-blue-600/10 px-3 py-1 text-xs font-semibold text-blue-700 tabular-nums transition-colors hover:bg-blue-600/20 dark:text-blue-300"
-            >
-              Try {size}×{size}
-            </button>
-          ))}
-        </div>
-      )}
+      <p
+        role={check.state === "invalid" ? "alert" : "status"}
+        className={cn(
+          "mt-2 flex items-center gap-1.5 text-[13px] leading-5 font-medium",
+          check.state === "valid" && "text-emerald-700 dark:text-emerald-300",
+          check.state === "invalid" && "text-red-600 dark:text-red-400",
+          check.state === "checking" && "text-zinc-500 dark:text-zinc-400",
+        )}
+      >
+        {check.state === "checking" && (
+          <Loader2 className="size-4 animate-spin" aria-hidden />
+        )}
+        {check.state === "valid" && (
+          <CheckCircle2 className="size-4" aria-hidden />
+        )}
+        {check.state === "invalid" && (
+          <AlertCircle className="size-4" aria-hidden />
+        )}
+        {check.message}
+      </p>
     </div>
   );
 }

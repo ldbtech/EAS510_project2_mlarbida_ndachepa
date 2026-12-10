@@ -6,19 +6,23 @@ import {
   Settings2,
 } from "lucide-react";
 import { getBackend } from "./api";
+import type { AgentId } from "./types/agents";
 import { Badge } from "./components/ui/Badge";
 import { Button, IconButton } from "./components/ui/Button";
 import { Card, SectionTitle } from "./components/ui/Card";
 import { Dialog } from "./components/ui/Dialog";
 import { Skeleton } from "./components/ui/Stat";
 import { Switch } from "./components/ui/Switch";
-import { Header } from "./components/layout/Header";
+import { Header, type AppView } from "./components/layout/Header";
 import { AgentPanel } from "./components/sudoku/AgentPanel";
 import { GameOverDialog } from "./components/sudoku/GameOverDialog";
 import { GameStats } from "./components/sudoku/GameStats";
 import { NewGameDialog } from "./components/sudoku/NewGameDialog";
 import { RulesPanel } from "./components/sudoku/RulesPanel";
 import { SudokuBoard } from "./components/sudoku/SudokuBoard";
+import { PerformanceView } from "./components/performance/PerformanceView";
+import { RaceView } from "./components/race/RaceView";
+import { TrainView } from "./components/train/TrainView";
 import { useReinforcementAgent } from "./hooks/useReinforcementAgent";
 import { useSudokuGame } from "./hooks/useSudokuGame";
 import { useTheme } from "./hooks/useTheme";
@@ -27,8 +31,10 @@ const backend = getBackend();
 
 export default function App() {
   const { theme, toggle } = useTheme();
+  const [view, setView] = useState<AppView>("solve");
+  const [selectedAgent, setSelectedAgent] = useState<AgentId>("ddqn");
   const game = useSudokuGame({ backend });
-  const agent = useReinforcementAgent(game, backend);
+  const agent = useReinforcementAgent(game, backend, selectedAgent);
 
   const [newGameOpen, setNewGameOpen] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
@@ -67,16 +73,29 @@ export default function App() {
     setRunId((id) => id + 1);
   };
 
-  const startGame = async (size: number, diff: typeof difficulty) => {
+  const startGame = async (
+    size: number,
+    diff: typeof difficulty,
+    agentId: AgentId,
+  ) => {
     agent.resetAgent();
+    setSelectedAgent(agentId);
     setRunId((id) => id + 1);
     return game.newGame(size, diff);
   };
+
+  // Leaving the solve view pauses the spectator agent; the board keeps its
+  // state so returning resumes exactly where it left off.
+  useEffect(() => {
+    if (view !== "solve") agent.pause();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [view]);
 
   // Humans only watch: as soon as a fresh board is playable, the agent
   // starts playing on its own. Manual pause/resume stays in the agent panel.
   useEffect(() => {
     if (
+      view === "solve" &&
       game.status === "playing" &&
       runId !== autoStartedRun.current &&
       agent.agentStatus === "idle"
@@ -123,12 +142,17 @@ export default function App() {
       <Header
         backendId={backend.id}
         theme={theme}
+        view={view}
+        onViewChange={setView}
         onToggleTheme={toggle}
         onNewGame={() => setNewGameOpen(true)}
       />
 
       <main className="mx-auto w-full max-w-6xl px-4 pt-5 pb-10 sm:px-6 sm:pt-7">
-        {error && (
+        {view === "race" && <RaceView backend={backend} />}
+        {view === "performance" && <PerformanceView backend={backend} />}
+        {view === "train" && <TrainView backend={backend} />}
+        {view === "solve" && error && (
           <div
             role="alert"
             className="mb-4 flex items-center justify-between gap-3 rounded-2xl border border-red-500/30 bg-red-500/10 px-4 py-3 text-sm font-medium text-red-700 dark:text-red-300"
@@ -140,6 +164,7 @@ export default function App() {
           </div>
         )}
 
+        {view === "solve" && (
         <div className="grid gap-4 lg:grid-cols-[minmax(0,1fr)_360px] lg:gap-5">
           {/* Board column */}
           <div className="min-w-0 space-y-4">
@@ -269,23 +294,39 @@ export default function App() {
               agent={agent}
               backendId={backend.id}
               disabled={!board || !boardInteractive}
+              agentId={selectedAgent}
+              onAgentChange={setSelectedAgent}
             />
 
             {spec && <RulesPanel backend={backend} size={spec.size} />}
           </div>
         </div>
+        )}
 
+        {view === "solve" && (
         <footer className="mt-8 text-center text-xs text-zinc-500 dark:text-zinc-500">
           The agent plays every move — humans just watch · Puzzles and moves stream
           from the backend API
           {backend.id === "mock" ? " (simulated locally for now)" : ""} · {spec ? `${spec.size}×${spec.size}` : "no board"}
         </footer>
+        )}
+        {view !== "solve" && (
+        <footer className="mt-8 text-center text-xs text-zinc-500 dark:text-zinc-500">
+          {view === "race"
+            ? "Race preview runs locally — training jobs stream the real checkpoints"
+            : view === "performance"
+              ? "Evaluation rows are measured · curves come from training jobs"
+              : "Training runs on the FastAPI backend · terminal training still works"}
+          {backend.id === "http" ? " · live backend" : ""}
+        </footer>
+        )}
       </main>
 
       <NewGameDialog
         open={newGameOpen}
         backend={backend}
         starting={status === "loading"}
+        defaultAgent={selectedAgent}
         onClose={() => setNewGameOpen(false)}
         onStart={startGame}
       />

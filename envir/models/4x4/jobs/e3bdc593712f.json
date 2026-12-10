@@ -1,0 +1,27 @@
+{
+  "job_id": "e3bdc593712f",
+  "config": {
+    "algorithm": "all",
+    "size": 4,
+    "steps": 102400,
+    "episodes": 1000,
+    "pool_size": 1024,
+    "num_clues": null,
+    "seed": 42,
+    "model_dir": null,
+    "force": false
+  },
+  "status": "error",
+  "created_at": 1796854986.331504,
+  "started_at": 1796854986.331739,
+  "finished_at": 1796854986.332799,
+  "current_algorithm": null,
+  "model_id": "4x4",
+  "points": [],
+  "logs": [
+    "Training all | size=4 steps=102400 pool=1024 clues=None \u2192 models/4x4",
+    "ERROR: Wrong model_dir"
+  ],
+  "results": null,
+  "error": "Wrong model_dir"
+}

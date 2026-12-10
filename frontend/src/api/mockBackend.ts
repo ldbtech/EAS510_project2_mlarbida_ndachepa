@@ -21,19 +21,28 @@ import {
 import { carvePuzzle, generateSolution, mulberry32 } from "../lib/generator";
 import {
   BackendError,
+  type AgentInfo,
+  type AgentMetricsResponse,
   type AgentMoveRequest,
   type AgentMoveResponse,
   type FetchPuzzleRequest,
   type FetchPuzzleResponse,
   type HintRequest,
   type HintResponse,
+  type ModelSummary,
   type RulesResponse,
+  type StartTrainingRequest,
   type SudokuBackend,
+  type TrainingJobDetail,
+  type TrainingJobSummary,
   type ValidateMoveRequest,
   type ValidateMoveResponse,
   type ValidateSizeRequest,
   type ValidateSizeResponse,
 } from "./backend";
+import { AGENT_META } from "../types/agents";
+import type { AgentId } from "../types/agents";
+import { mockAgentMetrics } from "./mockAgentMetrics";
 
 function defaultLatency(): number {
   const raw = Number(import.meta.env.VITE_MOCK_LATENCY_MS ?? 350);
@@ -98,7 +107,7 @@ export class MockSudokuBackend implements SudokuBackend {
         boxRows: 0,
         boxCols: 0,
         message: Number.isInteger(size)
-          ? `A ${size}×${size} board can't form equal sub-boxes. Try ${suggestions.join(", ")}.`
+          ? `Only 4×4, 6×6, and 9×9 boards have trained agents. Try ${suggestions.join(", ")}.`
           : "Board size must be a whole number.",
         suggestions,
       };
@@ -130,9 +139,7 @@ export class MockSudokuBackend implements SudokuBackend {
       tips: [
         "Scan for rows, columns, or boxes that are nearly complete first.",
         "Use Notes mode to pencil in candidates for tricky cells.",
-        size > 9
-          ? `On large boards, type multi-digit numbers quickly (e.g. “1” then “2” for 12).`
-          : "Select a digit on the number pad to highlight all its occurrences.",
+        "Select a digit on the number pad to highlight all its occurrences.",
         "Stuck? Ask for a hint — it always plays a correct digit.",
       ],
     };
@@ -255,6 +262,9 @@ export class MockSudokuBackend implements SudokuBackend {
       }
     }
     if (empties.length === 0) return { move: null, done: true };
+    if (req.agentId) {
+      return this.skilledMove(req, empties, record?.solution ?? null);
+    }
     if (mockAgentMode() === "random") {
       // Placeholder policy: pure random clicking until the RL agent lands.
       const picked = empties[Math.floor(Math.random() * empties.length)];
@@ -265,23 +275,7 @@ export class MockSudokuBackend implements SudokuBackend {
       return { move, done: false };
     }
     // RL-style exploration: sample an empty cell, prefer constrained ones.
-    const scored = empties.map((cell) => ({
-      cell,
-      weight:
-        1 +
-        (spec.size -
-          candidatesFor(req.grid, spec, cell.row, cell.col).length),
-    }));
-    const total = scored.reduce((sum, s) => sum + s.weight, 0);
-    let roll = Math.random() * total;
-    let picked = scored[0].cell;
-    for (const s of scored) {
-      roll -= s.weight;
-      if (roll <= 0) {
-        picked = s.cell;
-        break;
-      }
-    }
+    const picked = this.pickConstrainedCell(req.grid, spec, empties);
     const value = record
       ? record.solution[picked.row][picked.col]
       : (candidatesFor(req.grid, spec, picked.row, picked.col)[0] ?? 1);
@@ -291,5 +285,143 @@ export class MockSudokuBackend implements SudokuBackend {
       confidence: 0.9 + Math.random() * 0.09,
     };
     return { move, done: false };
+  }
+
+  /**
+   * Per-agent skill profile for the mock. Each trained policy usually plays
+   * the solution digit but slips with its own error rate, so the single-game
+   * view and the race visibly differ per agent until FastAPI serves the real
+   * checkpoints. Rates loosely follow the measured held-out success rates.
+   */
+  private skilledMove(
+    req: AgentMoveRequest,
+    empties: CellPosition[],
+    solution: Grid | null,
+  ): AgentMoveResponse {
+    const profiles: Record<AgentId, { correct: number; conf: [number, number] }> = {
+      double_q: { correct: 0.86, conf: [0.7, 0.86] },
+      ddqn: { correct: 0.92, conf: [0.82, 0.94] },
+      ppo: { correct: 0.96, conf: [0.88, 0.99] },
+    };
+    const profile = profiles[req.agentId as AgentId] ?? profiles.ddqn;
+    const spec = specForSize(req.size);
+    if (!spec) throw new BackendError(`Unsupported size ${req.size}.`, 400);
+    const picked = this.pickConstrainedCell(req.grid, spec, empties);
+    const candidates = candidatesFor(req.grid, spec, picked.row, picked.col);
+    const solutionValue = solution ? solution[picked.row][picked.col] : null;
+    let value: number;
+    if (solutionValue !== null && Math.random() < profile.correct) {
+      value = solutionValue;
+    } else {
+      // Slip: a legal-looking but wrong digit, else any random digit.
+      const wrong = candidates.filter((v) => v !== solutionValue);
+      value =
+        wrong.length > 0
+          ? wrong[Math.floor(Math.random() * wrong.length)]
+          : 1 + Math.floor(Math.random() * spec.size);
+    }
+    const [lo, hi] = profile.conf;
+    const move: AgentMove = {
+      ...picked,
+      value,
+      confidence: lo + Math.random() * (hi - lo),
+    };
+    return { move, done: false };
+  }
+
+  private pickConstrainedCell(
+    grid: Grid,
+    spec: { size: number },
+    empties: CellPosition[],
+  ): CellPosition {
+    const full = specForSize(spec.size);
+    if (!full) return empties[0];
+    const scored = empties.map((cell) => ({
+      cell,
+      weight:
+        1 +
+        (full.size - candidatesFor(grid, full, cell.row, cell.col).length),
+    }));
+    const total = scored.reduce((sum, s) => sum + s.weight, 0);
+    let roll = Math.random() * total;
+    for (const s of scored) {
+      roll -= s.weight;
+      if (roll <= 0) return s.cell;
+    }
+    return scored[0].cell;
+  }
+
+  async listAgents(): Promise<AgentInfo[]> {
+    await this.wait();
+    const checkpoints: Record<AgentId, string> = {
+      double_q: "double_q.npz",
+      ddqn: "ddqn.pt",
+      ppo: "ppo.zip",
+    };
+    return (Object.keys(AGENT_META) as AgentId[]).map((id) => ({
+      id,
+      label: AGENT_META[id].label,
+      blurb: AGENT_META[id].blurb,
+      checkpoint: checkpoints[id],
+    }));
+  }
+
+  async fetchAgentMetrics(): Promise<AgentMetricsResponse> {
+    await this.wait();
+    return mockAgentMetrics();
+  }
+
+  async listModels(): Promise<ModelSummary[]> {
+    await this.wait();
+    // The mock has no model dir; it describes the bundled preview instead.
+    return [
+      {
+        id: "bundled-preview",
+        size: 4,
+        pool_size: 128,
+        num_clues: 8,
+        seed: 42,
+        checkpoints: { double_q: true, ddqn: true, ppo: true },
+        has_evaluation: true,
+        has_config: true,
+        active: true,
+      },
+    ];
+  }
+
+  async setActiveModel(): Promise<void> {
+    await this.wait();
+  }
+
+  async reloadModels(): Promise<void> {
+    await this.wait();
+  }
+
+  startTrainingJob(_req: StartTrainingRequest): Promise<{ job_id: string }> {
+    throw new BackendError(
+      "Live training needs the FastAPI backend (VITE_API_URL).",
+      501,
+    );
+  }
+
+  listTrainingJobs(): Promise<TrainingJobSummary[]> {
+    throw new BackendError(
+      "Live training needs the FastAPI backend (VITE_API_URL).",
+      501,
+    );
+  }
+
+  getTrainingJob(_jobId: string): Promise<TrainingJobDetail> {
+    throw new BackendError(
+      "Live training needs the FastAPI backend (VITE_API_URL).",
+      501,
+    );
+  }
+
+  cancelTrainingJob(_jobId: string): Promise<void> {
+    throw new BackendError(
+      "Live training needs the FastAPI backend (VITE_API_URL).",
+      501,
+    );
   }
 }

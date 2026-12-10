@@ -1,0 +1,6 @@
+{
+  "size": 4,
+  "seed": 42,
+  "pool_size": 128,
+  "num_clues": 8
+}
