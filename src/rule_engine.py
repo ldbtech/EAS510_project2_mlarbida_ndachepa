@@ -1,4 +1,4 @@
-
+from pathlib import Path
 import json
 import numpy as np
 
@@ -6,9 +6,15 @@ import numpy as np
 class RuleEngine:
 
     def __init__(self, rules_file="rules.json"):
+
+        rules_file = Path(rules_file)
+
+        if not rules_file.is_absolute():
+            rules_file = Path(__file__).resolve().parent / rules_file
+
         with open(rules_file, "r") as file:
             self.rules = json.load(file)["rules"]
-
+            
         self.rule_handlers = {
             "dimension_check": self._validate_dimensions,
             "value_range": self._validate_values,

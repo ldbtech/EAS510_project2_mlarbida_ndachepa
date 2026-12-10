@@ -1,0 +1,28 @@
+[
+  {
+    "algorithm": "random",
+    "split": "training",
+    "episodes": 10,
+    "solved": 4,
+    "dead_ends": 6,
+    "truncated": 0,
+    "success_rate": 0.4,
+    "average_reward": 5.5,
+    "average_steps": 4.5,
+    "invalid_move_rate": 0.0,
+    "evaluation_seconds": 0.004586542010656558
+  },
+  {
+    "algorithm": "random",
+    "split": "held_out",
+    "episodes": 10,
+    "solved": 3,
+    "dead_ends": 7,
+    "truncated": 0,
+    "success_rate": 0.3,
+    "average_reward": 3.0,
+    "average_steps": 3.5,
+    "invalid_move_rate": 0.0,
+    "evaluation_seconds": 0.0027706250111805275
+  }
+]

@@ -1,3 +1,5 @@
+## I used AI assistant to build website quickly and fastapi to see the visualization. while RL algorithm and environment built by us totally with bit help in understanding libraries such as tianshou and sb3_contrib ..etc.
+
 ## 🚀 Quick Start
 
 Pre-trained models load automatically — no retraining required.
