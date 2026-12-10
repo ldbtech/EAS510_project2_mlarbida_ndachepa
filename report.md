@@ -43,9 +43,37 @@ npm run dev
 From `envir/` with the virtual environment activated:
 
 ```bash
+python3 main.py --help
 python3 main.py train
 python3 main.py evaluate
 python3 main.py play --algorithm ddqn
+```
+
+## TRAIN INDIVDUAL AGENTS
+``` bash 
+python3 main.py train --algorithm double_q
+python3 main.py train --algorithm ddqn
+python3 main.py train --algorithm ppo
+```
+
+### EVAL SAVED MODEL
+```bash
+python3 main.py evaluate --algorithm random
+python3 main.py evaluate --algorithm double_q
+python3 main.py evaluate --algorithm ddqn
+python3 main.py evaluate --algorithm ppo
+```
+
+### reproduction report expirements
+```bash
+python3 main.py train \
+    --size 4 \
+    --pool-size 128 \
+    --steps 102400 \
+    --episodes 1000 \
+    --seed 42 \
+    --model-dir src/models/4x4 \
+    --force
 ```
 
 Supported agents: `random`, `double_q`, `ddqn`, `ppo`.
